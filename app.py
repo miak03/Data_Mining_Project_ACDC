@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-
-from src.data import load_config, load_data
-from src.preprocessing import canonicalize_boolean_columns, canonicalize_categories
 
 
 st.set_page_config(
@@ -17,8 +16,17 @@ st.set_page_config(
 )
 
 MISSING_LABEL = "(Missing)"
-NUMERICAL_CHART_COLOR = "#8B7DBA"
-CATEGORICAL_CHART_COLOR = "#39796b"
+VIRIDIS_PALETTE = [
+    "#482878",
+    "#3e4989",
+    "#31688e",
+    "#26828e",
+    "#1f9e89",
+    "#35b779",
+    "#6ece58",
+    "#b5de2b",
+]
+NUMERICAL_CHART_COLOR = VIRIDIS_PALETTE[2]
 LIFETIME_VALUE_BINS = [
     float("-inf"),
     0,
@@ -46,6 +54,126 @@ EXCLUDED_COLUMNS = {
     "membership_end",
     "last_badge_swipe",
 }
+DATA_PATH = Path(__file__).resolve().parent / "data" / "acdc_dataset.csv"
+PLACEHOLDER_TOKENS = {
+    "",
+    " ",
+    "na",
+    "n/a",
+    "n.a",
+    "nan",
+    "null",
+    "none",
+    "unknown",
+    "unkown",
+    "missing",
+    "not available",
+    "not applicable",
+    "?",
+    "-",
+    "--",
+    "—",
+    "???",
+    "na.",
+}
+CATEGORY_MAPS = {
+    "country": {
+        "de": "Germany",
+        "germany": "Germany",
+        "deutschland": "Germany",
+        "pt": "Portugal",
+        "portugal": "Portugal",
+        "portucal": "Portugal",
+        "fr": "France",
+        "france": "France",
+        "ireland": "Ireland",
+        "ie": "Ireland",
+        "es": "Spain",
+        "spain": "Spain",
+        "espana": "Spain",
+        "españa": "Spain",
+        "uk": "United Kingdom",
+        "u.k.": "United Kingdom",
+        "gb": "United Kingdom",
+        "great britain": "United Kingdom",
+        "united kingdom": "United Kingdom",
+        "netherlands": "Netherlands",
+        "the netherlands": "Netherlands",
+        "holland": "Netherlands",
+        "nl": "Netherlands",
+        "other (europe)": "Other (Europe)",
+    },
+    "gender": {
+        "f": "Female",
+        "female": "Female",
+        "m": "Male",
+        "male": "Male",
+        "other": "Other",
+        "non-binary": "Other",
+        "prefer not to say": "Other",
+        "o": "Other",
+    },
+    "industry": {
+        "information technology": "Information Technology",
+        "it": "Information Technology",
+        "technology": "Information Technology",
+        "tech": "Information Technology",
+        "design & creative": "Design & Creative",
+        "design and creative": "Design & Creative",
+        "design/creative": "Design & Creative",
+        "marketing & pr": "Marketing & PR",
+        "marketing and pr": "Marketing & PR",
+        "marketing/pr": "Marketing & PR",
+        "health": "Health",
+        "education": "Education",
+        "legal": "Legal",
+        "consulting": "Consulting",
+        "finance": "Finance",
+        "other": "Other",
+        "realestate": "Real Estate",
+        "real estate": "Real Estate",
+        "real-estate": "Real Estate",
+    },
+    "plan_tier": {
+        "flex": "flex",
+        "hot desk": "hot_desk",
+        "hot_desk": "hot_desk",
+        "hotdesk": "hot_desk",
+        "dedicated desk": "dedicated_desk",
+        "dedicateddesk": "dedicated_desk",
+        "dedicated_desk": "dedicated_desk",
+        "private office": "private_office",
+        "privateoffice": "private_office",
+        "private_office": "private_office",
+        "full time": "full_time",
+        "full_time": "full_time",
+        "fulltime": "full_time",
+    },
+}
+BOOLEAN_COLUMNS = [
+    "is_team_account",
+    "uses_meeting_rooms",
+    "uses_event_space",
+    "uses_guest_passes",
+    "uses_mail_handling",
+    "uses_phone_booths",
+    "uses_day_passes",
+    "uses_storage",
+    "uses_bike_locker",
+    "uses_print",
+]
+BOOLEAN_VALUES = {
+    "true": True,
+    "false": False,
+    "yes": True,
+    "no": False,
+    "y": True,
+    "n": False,
+    "t": True,
+    "f": False,
+    "1": True,
+    "0": False,
+}
 
 
 def clear_chart_selection() -> None:
@@ -56,21 +184,26 @@ def clear_chart_selection() -> None:
 @st.cache_data
 def load_dashboard_data() -> tuple[pd.DataFrame, int]:
     """Remove duplicate rows and normalize categories and booleans without changing numbers."""
-    config = load_config()
-    raw_data = load_data(config)
+    raw_data = pd.read_csv(DATA_PATH, sep=";")
     duplicates_removed = int(raw_data.duplicated().sum())
     members = raw_data.drop_duplicates(keep="first").reset_index(drop=True)
 
-    diagnostics = config["diagnostics"]
-    members = canonicalize_categories(
-        members,
-        diagnostics.get("canonical_categories", {}),
-        diagnostics.get("placeholder_tokens", []),
-    )
-    boolean_columns = list(diagnostics.get("boolean_columns", []))
-    if "uses_print" not in boolean_columns:
-        boolean_columns.append("uses_print")
-    members = canonicalize_boolean_columns(members, boolean_columns)
+    for column, mapping in CATEGORY_MAPS.items():
+        if column not in members:
+            continue
+        cleaned = members[column].astype("string").str.strip()
+        lowered = cleaned.str.lower()
+        members[column] = lowered.map(mapping).fillna(cleaned).mask(
+            lowered.isin(PLACEHOLDER_TOKENS),
+            pd.NA,
+        )
+
+    for column in BOOLEAN_COLUMNS:
+        if column not in members:
+            continue
+        cleaned = members[column].astype("string").str.strip().str.lower()
+        members[column] = cleaned.map(BOOLEAN_VALUES).astype("boolean")
+
     return members, duplicates_removed
 
 
@@ -391,12 +524,23 @@ with overview_tab:
             counts = counts.head(15)
         if category_order is None:
             counts = counts.sort_values("Members")
+        boolean_colors = (
+            {
+                "True": VIRIDIS_PALETTE[6],
+                "False": VIRIDIS_PALETTE[0],
+                MISSING_LABEL: VIRIDIS_PALETTE[3],
+            }
+            if category_column in BOOLEAN_COLUMNS
+            else None
+        )
         bar_chart = px.bar(
             counts,
             x="Members",
             y=category_column,
             orientation="h",
-            color_discrete_sequence=[CATEGORICAL_CHART_COLOR],
+            color=category_column,
+            color_discrete_sequence=VIRIDIS_PALETTE,
+            color_discrete_map=boolean_colors,
             labels={category_column: category_column.replace("_", " ").title()},
         )
         bar_chart.update_layout(
