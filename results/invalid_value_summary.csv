@@ -1,0 +1,14 @@
+column,below_min,above_max,violations
+age,98,45,143
+n_colleagues_on_account,565,0,565
+plan_days_per_week,0,54,54
+days_since_last_visit,56,0,56
+total_visits,42,0,42
+avg_weekly_visits,0,0,0
+entitled_visits_last_period,0,0,0
+actual_visits_last_period,0,0,0
+meeting_room_hours,16,0,16
+event_space_hours,8,0,8
+guest_passes_issued,7,0,7
+n_renewals,66,0,66
+lifetime_value_corrected,82,0,82
